@@ -8,11 +8,12 @@ import {
   addDoc, updateDoc, deleteDoc, doc, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
+import { CAUSAS, SIN_CLASIFICAR, categoriaCausa } from '../../js/causas.js';
 
 // ---------- Catálogos ----------
 const PARENTESCOS = ['Titular', 'Cónyuge', 'Hijo(a)', 'Padre', 'Madre', 'Otro'];
 const TIPOS_SERVICIO = ['Consulta', 'Reembolso', 'Emergencia', 'Hospitalización', 'Farmacia', 'Odontología', 'Otro'];
-const ESTATUS = ['Pendiente', 'En revisión', 'Pagado', 'Pagado parcial', 'Rechazado'];
+const ESTATUS = ['Pendiente', 'En revisión', 'Pagado', 'Pagado parcial', 'Completado', 'Rechazado'];
 const EST_PAGADOS = ['Pagado', 'Pagado parcial'];
 const EST_PENDIENTES = ['Pendiente', 'En revisión'];
 
@@ -33,6 +34,7 @@ const COLUMNAS = [
   { key: 'tipoServicio', titulo: 'Servicio' },
   { key: 'fechaNacimiento', titulo: 'F. nacimiento' },
   { key: 'causa', titulo: 'Causa' },
+  { key: 'observaciones', titulo: 'Observaciones' },
   { key: 'fechaOcurrencia', titulo: 'F. ocurrencia' },
   { key: 'estatus', titulo: 'Estatus' },
   { key: 'montoPagado', titulo: 'Pagado', num: true },
@@ -51,7 +53,7 @@ const fecha = (iso) => (iso ? iso.split('-').reverse().join('/') : '—');
 const hoyISO = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
 const normCedula = (v) => v.trim().toUpperCase().replace(/\s+/g, '');
 const normTexto = (v) => v.trim().replace(/\s+/g, ' ');
-const claveCausa = (v) => normTexto(v).toLowerCase();
+const esLegado = (s) => categoriaCausa(s.causa) === SIN_CLASIFICAR;
 
 function edadEn(nac, ref) {
   if (!nac || !ref) return null;
@@ -91,6 +93,9 @@ function iniciar(auth, db, col) {
   llenarSelect($('#sEstatus'), ESTATUS);
   llenarSelect($('#fEstatus'), ESTATUS);
   llenarSelect($('#fTipoServicio'), TIPOS_SERVICIO);
+  $('#sCausa').add(new Option('Selecciona una causa…', ''));
+  llenarSelect($('#sCausa'), CAUSAS);
+  $('#sCausa').addEventListener('change', marcarObsRequeridas);
 
   // ----- Autenticación -----
   onAuthStateChanged(auth, (user) => {
@@ -226,7 +231,11 @@ function abrirDialogo(s) {
   $('#sNombre').value = s?.nombre ?? '';
   $('#sParentesco').value = s?.parentesco ?? 'Titular';
   $('#sNacimiento').value = s?.fechaNacimiento ?? '';
-  $('#sCausa').value = s?.causa ?? '';
+  // Registros antiguos con causa en texto libre: obligar a elegir categoría y conservar el texto como observación
+  const legado = s && esLegado(s);
+  $('#sCausa').value = s && !legado ? categoriaCausa(s.causa) : '';
+  $('#sObservaciones').value = s?.observaciones || (legado ? s.causa : '');
+  marcarObsRequeridas();
   $('#sTipoServicio').value = s?.tipoServicio ?? 'Consulta';
   $('#sOcurrencia').value = s?.fechaOcurrencia ?? '';
   $('#sEstatus').value = s?.estatus ?? 'Pendiente';
@@ -276,6 +285,13 @@ function sugerirPorCedula() {
   }
 }
 
+/** Con causa "Otra", las observaciones son obligatorias */
+function marcarObsRequeridas() {
+  const req = $('#sCausa').value === 'Otra';
+  $('#lblObs').textContent = req ? 'Observaciones * (describe la causa)' : 'Observaciones';
+  if (!req) $('#sObservaciones').classList.remove('invalido');
+}
+
 function leerFormulario() {
   const msg = $('#dlgMsg');
   const campos = ['#sCedula', '#sNombre', '#sParentesco', '#sNacimiento', '#sCausa', '#sTipoServicio', '#sOcurrencia', '#sEstatus'];
@@ -287,6 +303,11 @@ function leerFormulario() {
   });
   if (faltan) { msg.textContent = 'Completa los campos marcados.'; return null; }
 
+  const obs = $('#sObservaciones');
+  const faltaObs = $('#sCausa').value === 'Otra' && !obs.value.trim();
+  obs.classList.toggle('invalido', faltaObs);
+  if (faltaObs) { msg.textContent = 'Con causa "Otra" describe la causa en Observaciones.'; return null; }
+
   const d = {
     certificado: normTexto($('#sCertificado').value),
     cedula: normCedula($('#sCedula').value),
@@ -294,16 +315,13 @@ function leerFormulario() {
     parentesco: $('#sParentesco').value,
     tipoServicio: $('#sTipoServicio').value,
     fechaNacimiento: $('#sNacimiento').value,
-    causa: normTexto($('#sCausa').value),
+    causa: $('#sCausa').value,
+    observaciones: obs.value.trim(),
     fechaOcurrencia: $('#sOcurrencia').value,
     estatus: $('#sEstatus').value,
     montoPagado: Math.round(Number($('#sPagado').value || 0) * 100) / 100,
     montoRechazado: Math.round(Number($('#sRechazado').value || 0) * 100) / 100,
   };
-
-  // Usar la misma escritura de una causa ya existente (evita duplicados por mayúsculas)
-  const existente = siniestros.find((s) => claveCausa(s.causa) === claveCausa(d.causa));
-  if (existente) d.causa = existente.causa;
 
   if (!Number.isFinite(d.montoPagado) || d.montoPagado < 0 || !Number.isFinite(d.montoRechazado) || d.montoRechazado < 0) {
     msg.textContent = 'Los montos deben ser números positivos.'; return null;
@@ -331,14 +349,12 @@ function cambiarVista(v) {
 }
 
 function actualizarCatalogos() {
-  const causas = [...new Map(siniestros.map((s) => [claveCausa(s.causa), s.causa])).values()]
-    .sort((a, b) => a.localeCompare(b, 'es'));
-  $('#dlCausas').innerHTML = causas.map((c) => `<option value="${escapeHtml(c)}">`).join('');
+  const opciones = siniestros.some(esLegado) ? [...CAUSAS, SIN_CLASIFICAR] : CAUSAS;
   const sel = $('#fCausa');
   const actual = sel.value;
   sel.innerHTML = '<option value="">Todas</option>' +
-    causas.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-  sel.value = causas.includes(actual) ? actual : '';
+    opciones.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  sel.value = opciones.includes(actual) ? actual : '';
 }
 
 function filtrados() {
@@ -353,15 +369,16 @@ function filtrados() {
     && (!txt || (s.certificado && s.certificado.toLowerCase().includes(txt)) || s.cedula.toLowerCase().includes(txt) || s.nombre.toLowerCase().includes(txt))
     && (!est || s.estatus === est)
     && (!serv || (s.tipoServicio || 'Consulta') === serv)
-    && (!causa || claveCausa(s.causa) === claveCausa(causa))
+    && (!causa || categoriaCausa(s.causa) === causa)
     && (!desde || s.fechaOcurrencia >= desde)
     && (!hasta || s.fechaOcurrencia <= hasta));
 }
 
 function ordenar(lista) {
   const { key, dir } = orden;
+  const valor = (s) => (key === 'causa' ? categoriaCausa(s.causa) : key === 'observaciones' ? textoObs(s) : s[key] ?? '');
   return [...lista].sort((a, b) => {
-    const va = a[key] ?? '', vb = b[key] ?? '';
+    const va = valor(a), vb = valor(b);
     const r = typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'es');
     return r * dir;
   });
@@ -380,8 +397,8 @@ function totales(lista) {
 function porCausa(lista) {
   const m = new Map();
   lista.forEach((s) => {
-    const k = claveCausa(s.causa);
-    if (!m.has(k)) m.set(k, { causa: s.causa, items: [] });
+    const k = categoriaCausa(s.causa);
+    if (!m.has(k)) m.set(k, { causa: k, items: [] });
     m.get(k).items.push(s);
   });
   return [...m.values()].map((g) => ({ causa: g.causa, ...totales(g.items) }))
@@ -442,7 +459,8 @@ function render() {
           <td class="left">${escapeHtml(s.parentesco)}</td>
           <td class="left nowrap"><span class="badge-serv">${escapeHtml(s.tipoServicio || 'Consulta')}</span></td>
           <td class="left nowrap">${fecha(s.fechaNacimiento)}${edad !== null ? ` <small>(${edad})</small>` : ''}</td>
-          <td class="left">${escapeHtml(s.causa)}</td>
+          <td class="left">${escapeHtml(categoriaCausa(s.causa))}</td>
+          <td class="left">${celdaObs(s)}</td>
           <td class="left nowrap">${fecha(s.fechaOcurrencia)}</td>
           <td class="left"><span class="estatus est-${claveEstatus(s.estatus)}">${escapeHtml(s.estatus)}</span></td>
           <td class="right nowrap">${money(s.montoPagado)}</td>
@@ -451,7 +469,7 @@ function render() {
     }).join('')}
       </tbody>
       <tfoot><tr>
-        <td colspan="9" class="right">TOTAL (${t.cantidad})</td>
+        <td colspan="10" class="right">TOTAL (${t.cantidad})</td>
         <td class="right nowrap">${money(t.pagado)}</td>
         <td class="right nowrap">${money(t.rechazado)}</td>
       </tr></tfoot>
@@ -459,6 +477,15 @@ function render() {
 }
 
 const claveEstatus = (e) => String(e).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-');
+
+/** Observaciones (o el texto libre de registros antiguos), recortadas con el texto completo en el tooltip */
+const textoObs = (s) => s.observaciones || (esLegado(s) ? s.causa : '');
+function celdaObs(s) {
+  const detalle = textoObs(s);
+  if (!detalle) return '—';
+  const corto = detalle.length > 70 ? detalle.slice(0, 67) + '…' : detalle;
+  return `<span class="obs" title="${escapeHtml(detalle)}">${escapeHtml(corto)}</span>`;
+}
 
 function descripcionFiltros() {
   const p = [];
@@ -487,8 +514,9 @@ function exportarCsv() {
     filas = [['Causa', 'Cantidad', 'Pendientes', 'Pagado', 'Rechazado'],
     ...porCausa(lista).map((g) => [g.causa, g.cantidad, g.pendientes, num(g.pagado), num(g.rechazado)])];
   } else {
-    filas = [['Certificado', 'Cédula', 'Nombre', 'Parentesco', 'Servicio', 'Fecha nacimiento', 'Causa', 'Fecha ocurrencia', 'Estatus', 'Monto pagado', 'Monto rechazado'],
-    ...lista.map((s) => [s.certificado || '', s.cedula, s.nombre, s.parentesco, s.tipoServicio || 'Consulta', fecha(s.fechaNacimiento), s.causa,
+    filas = [['Certificado', 'Cédula', 'Nombre', 'Parentesco', 'Servicio', 'Fecha nacimiento', 'Causa', 'Observaciones', 'Fecha ocurrencia', 'Estatus', 'Monto pagado', 'Monto rechazado'],
+    ...lista.map((s) => [s.certificado || '', s.cedula, s.nombre, s.parentesco, s.tipoServicio || 'Consulta', fecha(s.fechaNacimiento),
+    categoriaCausa(s.causa), textoObs(s),
     fecha(s.fechaOcurrencia), s.estatus, num(s.montoPagado), num(s.montoRechazado)])];
   }
   const csv = '\uFEFF' + filas.map((f) => f.map(celda).join(';')).join('\r\n');

@@ -3,14 +3,16 @@ import {
   getFirestore, collection, query, orderBy, onSnapshot,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
+import { categoriaCausa } from '../../js/causas.js';
 
 // ---------- Catálogos y Colores ----------
 const TIPOS_SERVICIO = ['Consulta', 'Reembolso', 'Emergencia', 'Hospitalización', 'Farmacia', 'Odontología', 'Otro'];
-const ESTATUS = ['Pendiente', 'En revisión', 'Pagado', 'Pagado parcial', 'Rechazado'];
+const ESTATUS = ['Pendiente', 'En revisión', 'Pagado', 'Pagado parcial', 'Completado', 'Rechazado'];
 
 const COLORES_ESTATUS = {
   'Pagado': '#7a9a1e',
   'Pagado parcial': '#a4c639',
+  'Completado': '#14b8a6',
   'Pendiente': '#f59e0b',
   'En revisión': '#1f3f8a',
   'Rechazado': '#dc2626',
@@ -197,7 +199,7 @@ function renderGraficoCausas(datos) {
         const mapa = {};
 
         datos.forEach((s) => {
-          const causa = s.causa?.trim() || 'No especificada';
+          const causa = categoriaCausa(s.causa);
           if (!mapa[causa]) mapa[causa] = { casos: 0, monto: 0 };
           mapa[causa].casos++;
           mapa[causa].monto += s.montoPagado || 0;
@@ -221,24 +223,34 @@ function renderGraficoCausas(datos) {
               data: valores,
               backgroundColor: '#1f3f8a',
               borderRadius: 5,
+              maxBarThickness: 28,
             }],
           },
           options: {
+            indexAxis: 'y', // barras horizontales: las etiquetas largas se leen sin inclinarse
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
               legend: { display: false },
               tooltip: {
                 callbacks: {
+                  title: (items) => labels[items[0].dataIndex],
                   label: (ctx) => (metrica === 'casos' ? `${ctx.raw} casos` : money(ctx.raw)),
                 },
               },
             },
             scales: {
-              y: {
+              x: {
                 beginAtZero: true,
                 ticks: {
+                  precision: 0,
                   callback: (v) => (metrica === 'casos' ? v : '$' + v),
+                },
+              },
+              y: {
+                ticks: {
+                  autoSkip: false,
+                  callback: (v, i) => (labels[i].length > 28 ? labels[i].slice(0, 26) + '…' : labels[i]),
                 },
               },
             },
@@ -399,7 +411,7 @@ function renderTablaDetalle(datos) {
         let totalCasos = datos.length;
 
         datos.forEach((s) => {
-          const c = s.causa?.trim() || 'Sin especificar';
+          const c = categoriaCausa(s.causa);
           if (!mapa[c]) mapa[c] = { casos: 0, pagado: 0, rechazado: 0, pendientes: 0 };
           mapa[c].casos++;
           mapa[c].pagado += s.montoPagado || 0;

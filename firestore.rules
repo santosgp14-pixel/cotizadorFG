@@ -22,8 +22,9 @@ service cloud.firestore {
         && d.fechaNacimiento is string && d.fechaNacimiento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.fechaOcurrencia is string && d.fechaOcurrencia.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.causa is string && d.causa.size() > 0 && d.causa.size() <= 200
+        && (!('observaciones' in d) || (d.observaciones is string && d.observaciones.size() <= 1000))
         && (!('tipoServicio' in d) || d.tipoServicio in ['Consulta', 'Reembolso', 'Emergencia', 'Hospitalización', 'Farmacia', 'Odontología', 'Otro'])
-        && d.estatus in ['Pendiente', 'En revisión', 'Pagado', 'Pagado parcial', 'Rechazado']
+        && d.estatus in ['Pendiente', 'En revisión', 'Pagado', 'Pagado parcial', 'Completado', 'Rechazado']
         && d.montoPagado is number && d.montoPagado >= 0
         && d.montoRechazado is number && d.montoRechazado >= 0;
     }
