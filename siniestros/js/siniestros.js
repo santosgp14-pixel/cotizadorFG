@@ -444,11 +444,14 @@ function render() {
   }
 
   const flecha = (k) => (orden.key === k ? (orden.dir > 0 ? ' ▲' : ' ▼') : '');
+  // Encabezados armados por concatenación (evita plantillas anidadas que el formateador del editor rompe)
+  const encabezados = COLUMNAS.map((c) => {
+    const clase = (c.num ? 'right' : 'left') + (c.key === 'observaciones' ? ' col-obs' : '');
+    return '<th data-key="' + c.key + '" class="' + clase + '">' + c.titulo + flecha(c.key) + '</th>';
+  }).join('');
   $('#tablaWrap').innerHTML = `
     <table class="tabla">
-      <thead><tr>${COLUMNAS.map((c) =>
-    `< th data - key="${c.key}" class="${c.num ? 'right' : 'left'}${c.key === 'observaciones' ? ' col-obs' : ''}" > ${ c.titulo }${ flecha(c.key) }</th > `).join('')}
-      </tr></thead>
+      <thead><tr>${encabezados}</tr></thead>
       <tbody>${lista.map((s) => {
       const edad = edadEn(s.fechaNacimiento, s.fechaOcurrencia);
       return `
