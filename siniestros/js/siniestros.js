@@ -447,7 +447,7 @@ function render() {
   $('#tablaWrap').innerHTML = `
     <table class="tabla">
       <thead><tr>${COLUMNAS.map((c) =>
-    `<th data-key="${c.key}" class="${c.num ? 'right' : 'left'}">${c.titulo}${flecha(c.key)}</th>`).join('')}
+    `< th data - key="${c.key}" class="${c.num ? 'right' : 'left'}${c.key === 'observaciones' ? ' col-obs' : ''}" > ${ c.titulo }${ flecha(c.key) }</th > `).join('')}
       </tr></thead>
       <tbody>${lista.map((s) => {
       const edad = edadEn(s.fechaNacimiento, s.fechaOcurrencia);
@@ -460,7 +460,7 @@ function render() {
           <td class="left nowrap"><span class="badge-serv">${escapeHtml(s.tipoServicio || 'Consulta')}</span></td>
           <td class="left nowrap">${fecha(s.fechaNacimiento)}${edad !== null ? ` <small>(${edad})</small>` : ''}</td>
           <td class="left">${escapeHtml(categoriaCausa(s.causa))}</td>
-          <td class="left">${celdaObs(s)}</td>
+          <td class="left col-obs">${celdaObs(s)}</td>
           <td class="left nowrap">${fecha(s.fechaOcurrencia)}</td>
           <td class="left"><span class="estatus est-${claveEstatus(s.estatus)}">${escapeHtml(s.estatus)}</span></td>
           <td class="right nowrap">${money(s.montoPagado)}</td>
@@ -478,13 +478,18 @@ function render() {
 
 const claveEstatus = (e) => String(e).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '-');
 
-/** Observaciones (o el texto libre de registros antiguos), recortadas con el texto completo en el tooltip */
+/** Observaciones (o el texto libre de registros antiguos): recortadas en pantalla (con tooltip) y completas al imprimir */
 const textoObs = (s) => s.observaciones || (esLegado(s) ? s.causa : '');
 function celdaObs(s) {
   const detalle = textoObs(s);
   if (!detalle) return '—';
-  const corto = detalle.length > 70 ? detalle.slice(0, 67) + '…' : detalle;
-  return `<span class="obs" title="${escapeHtml(detalle)}">${escapeHtml(corto)}</span>`;
+  const completo = escapeHtml(detalle);
+  const chars = [...detalle];
+  if (chars.length <= 70) {
+    return `<span class="obs">${completo}</span>`;
+  }
+  const corto = escapeHtml(chars.slice(0, 67).join('') + '…');
+  return `<span class="obs obs-pantalla" title="${completo}">${corto}</span><span class="obs obs-impresion">${completo}</span>`;
 }
 
 function descripcionFiltros() {
